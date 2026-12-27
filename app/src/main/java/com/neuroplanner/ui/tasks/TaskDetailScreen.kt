@@ -88,22 +88,17 @@ import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun TaskDetailScreen(vm: PlannerViewModel, taskId: Long, onBack: () -> Unit, onEdit: () -> Unit) {
+fun TaskDetailScreen(
+    vm: PlannerViewModel,
+    taskId: Long,
+    onBack: () -> Unit,
+    onEdit: () -> Unit,
+    onOpenSubtask: (subtaskId: Long) -> Unit,
+) {
     val full by remember(taskId) { vm.observeTask(taskId) }.collectAsState(initial = null)
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
-    var editingSubtask by remember { mutableStateOf<Subtask?>(null) }
     var deletingAttachment by remember { mutableStateOf<Attachment?>(null) }
-    var pendingPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
-
-    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) vm.addAttachments(taskId, uris)
-    }
-    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val file = pendingPhotoPath?.let(::File)
-        if (file != null) { if (ok) vm.addPhoto(taskId, file) else file.delete() }
-        pendingPhotoPath = null
-    }
 
     val current = full
     val task = current?.task
@@ -197,7 +192,7 @@ fun TaskDetailScreen(vm: PlannerViewModel, taskId: Long, onBack: () -> Unit, onE
             item {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 SectionHeader("Subtasks (${current.subtasks.count { it.done }}/${current.subtasks.size})") {
-                    TextButton(onClick = { editingSubtask = Subtask(taskId = task.id, title = "") }) {
+                    TextButton(onClick = { onOpenSubtask(0) }) {
                         Icon(Icons.Default.Add, null); Text("Add")
                     }
                 }
@@ -205,46 +200,23 @@ fun TaskDetailScreen(vm: PlannerViewModel, taskId: Long, onBack: () -> Unit, onE
             items(current.sortedSubtasks, key = { "s${it.id}" }) { sub ->
                 SubtaskRow(
                     sub,
+                    attachmentCount = current.attachmentsOf(sub.id).size,
                     onToggle = { vm.saveSubtask(sub.copy(done = it)) },
-                    onClick = { editingSubtask = sub },
+                    onClick = { onOpenSubtask(sub.id) },
                 )
             }
 
             // Attachments
             item {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                SectionHeader("Attachments (${current.attachments.size})") {}
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { pickFiles.launch(arrayOf("*/*")) }) {
-                        Icon(Icons.Default.AttachFile, null); Text(" Add files")
-                    }
-                    OutlinedButton(onClick = {
-                        val file = vm.storage.newPhotoFile()
-                        pendingPhotoPath = file.absolutePath
-                        try {
-                            takePhoto.launch(vm.storage.uriForFile(file))
-                        } catch (e: ActivityNotFoundException) {
-                            Toast.makeText(context, "No camera app available", Toast.LENGTH_SHORT).show()
-                        }
-                    }) {
-                        Icon(Icons.Default.PhotoCamera, null); Text(" Take photo")
-                    }
-                }
+                SectionHeader("Attachments (${current.taskAttachments.size})") {}
+                AttachmentButtons(vm) { AttachTarget(task.id) }
             }
-            items(current.attachments.sortedBy { it.addedAt }, key = { "a${it.id}" }) { a ->
+            items(current.taskAttachments.sortedBy { it.addedAt }, key = { "a${it.id}" }) { a ->
                 AttachmentRow(
                     a,
                     file = vm.storage.fileFor(a),
-                    onOpen = {
-                        val intent = Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(vm.storage.uriFor(a), a.mimeType)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        try {
-                            context.startActivity(Intent.createChooser(intent, a.displayName))
-                        } catch (e: ActivityNotFoundException) {
-                            Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show()
-                        }
-                    },
+                    onOpen = { openAttachment(context, vm, a) },
                     onDelete = { deletingAttachment = a },
                 )
             }
@@ -268,14 +240,6 @@ fun TaskDetailScreen(vm: PlannerViewModel, taskId: Long, onBack: () -> Unit, onE
             onConfirm = { vm.deleteAttachment(a) },
         )
     }
-    editingSubtask?.let { sub ->
-        SubtaskDialog(
-            initial = sub,
-            onDismiss = { editingSubtask = null },
-            onSave = { vm.saveSubtask(it); editingSubtask = null },
-            onDelete = { vm.deleteSubtask(sub); editingSubtask = null },
-        )
-    }
 }
 
 @Composable
@@ -288,7 +252,7 @@ private fun SectionHeader(title: String, action: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SubtaskRow(sub: Subtask, onToggle: (Boolean) -> Unit, onClick: () -> Unit) {
+private fun SubtaskRow(sub: Subtask, attachmentCount: Int, onToggle: (Boolean) -> Unit, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
             Checkbox(checked = sub.done, onCheckedChange = onToggle)
@@ -297,7 +261,14 @@ private fun SubtaskRow(sub: Subtask, onToggle: (Boolean) -> Unit, onClick: () ->
                     textDecoration = if (sub.done) TextDecoration.LineThrough else null)
                 if (sub.description.isNotBlank()) {
                     Text(sub.description, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                if (attachmentCount > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.AttachFile, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(" $attachmentCount", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 sub.deadlineDate?.let { d ->
                     val overdue = !sub.done && d.isBefore(LocalDate.now())
@@ -305,82 +276,6 @@ private fun SubtaskRow(sub: Subtask, onToggle: (Boolean) -> Unit, onClick: () ->
                         color = if (overdue) UrgentColor else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun AttachmentRow(a: Attachment, file: File, onOpen: () -> Unit, onDelete: () -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (a.isImage) {
-                    AsyncImage(model = file, contentDescription = a.displayName,
-                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null)
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(a.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${formatSize(a.sizeBytes)} · ${a.mimeType}", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "Remove attachment") }
-        }
-    }
-}
-
-@Composable
-private fun SubtaskDialog(initial: Subtask, onDismiss: () -> Unit, onSave: (Subtask) -> Unit, onDelete: () -> Unit) {
-    var title by rememberSaveable { mutableStateOf(initial.title) }
-    var text by rememberSaveable { mutableStateOf(initial.description) }
-    var deadline by rememberSaveable { mutableStateOf(initial.deadlineEpochDay) }
-    var pickDate by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.id == 0L) "New subtask" else "Edit subtask") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(text, { text = it }, label = { Text("Text") }, minLines = 2,
-                    modifier = Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { pickDate = true }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.Event, null)
-                        Text(" " + (deadline?.let { formatDate(LocalDate.ofEpochDay(it)) } ?: "Deadline (optional)"))
-                    }
-                    if (deadline != null) {
-                        IconButton(onClick = { deadline = null }) { Icon(Icons.Default.Close, "Clear deadline") }
-                    }
-                }
-                if (initial.id != 0L) {
-                    TextButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error)
-                        Text(" Delete subtask", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = title.isNotBlank(),
-                onClick = { onSave(initial.copy(title = title.trim(), description = text.trim(), deadlineEpochDay = deadline)) },
-            ) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-    if (pickDate) {
-        DatePickerModal(deadline?.let(LocalDate::ofEpochDay), onDismiss = { pickDate = false }) {
-            deadline = it.toEpochDay()
         }
     }
 }

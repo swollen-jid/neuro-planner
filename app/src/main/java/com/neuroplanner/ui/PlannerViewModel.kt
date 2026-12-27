@@ -63,7 +63,10 @@ class PlannerViewModel(private val app: NeuroPlannerApp) : ViewModel() {
     }
     fun deleteTask(id: Long) = launch { repo.deleteTask(id) }
 
-    fun saveSubtask(subtask: Subtask) = launch { repo.saveSubtask(subtask) }
+    fun saveSubtask(subtask: Subtask, onSaved: (Long) -> Unit = {}) = launch { onSaved(repo.saveSubtask(subtask)) }
+    suspend fun saveSubtaskNow(subtask: Subtask): Long = repo.saveSubtask(subtask)
+    fun observeSubtask(id: Long) = repo.observeSubtask(id)
+    fun observeSubtaskAttachments(subtaskId: Long) = repo.observeSubtaskAttachments(subtaskId)
     fun deleteSubtask(subtask: Subtask) = launch { repo.deleteSubtask(subtask) }
 
     fun renameTag(tag: Tag, name: String) = launch { repo.renameTag(tag, name) }
@@ -72,8 +75,9 @@ class PlannerViewModel(private val app: NeuroPlannerApp) : ViewModel() {
         filter.value = filter.value.copy(tagIds = filter.value.tagIds - tag.id)
     }
 
-    fun addAttachments(taskId: Long, uris: List<Uri>) = launch { uris.forEach { repo.addAttachment(taskId, it) } }
-    fun addPhoto(taskId: Long, file: File) = launch { repo.addPhoto(taskId, file) }
+    fun addAttachments(taskId: Long, subtaskId: Long?, uris: List<Uri>) =
+        launch { uris.forEach { repo.addAttachment(taskId, subtaskId, it) } }
+    fun addPhoto(taskId: Long, subtaskId: Long?, file: File) = launch { repo.addPhoto(taskId, subtaskId, file) }
     fun deleteAttachment(a: Attachment) = launch { repo.deleteAttachment(a) }
 
     fun saveNote(note: Note) = launch { repo.saveNote(note) }

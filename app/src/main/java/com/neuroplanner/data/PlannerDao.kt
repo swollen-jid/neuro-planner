@@ -50,6 +50,15 @@ interface PlannerDao {
     @Delete
     suspend fun deleteSubtask(subtask: Subtask)
 
+    @Query("SELECT * FROM subtasks WHERE id = :id")
+    fun observeSubtask(id: Long): Flow<Subtask?>
+
+    @Query("SELECT * FROM attachments WHERE subtaskId = :subtaskId ORDER BY addedAt")
+    fun observeSubtaskAttachments(subtaskId: Long): Flow<List<Attachment>>
+
+    @Query("SELECT * FROM attachments WHERE subtaskId = :subtaskId")
+    suspend fun getSubtaskAttachments(subtaskId: Long): List<Attachment>
+
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM subtasks WHERE taskId = :taskId")
     suspend fun nextSubtaskPosition(taskId: Long): Int
 

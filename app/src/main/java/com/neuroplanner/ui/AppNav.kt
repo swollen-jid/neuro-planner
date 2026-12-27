@@ -44,6 +44,7 @@ import com.neuroplanner.ui.calendar.CalendarScreen
 import com.neuroplanner.ui.notes.NotesScreen
 import com.neuroplanner.ui.notes.newNote
 import com.neuroplanner.ui.settings.SettingsScreen
+import com.neuroplanner.ui.tasks.SubtaskEditScreen
 import com.neuroplanner.ui.tasks.TaskDetailScreen
 import com.neuroplanner.ui.tasks.TaskEditScreen
 import com.neuroplanner.ui.tasks.TaskListScreen
@@ -114,7 +115,26 @@ fun AppNav(vm: PlannerViewModel, navRequest: NavRequest?, onNavRequestHandled: (
             }
             composable("task/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                 val id = entry.arguments!!.getLong("id")
-                TaskDetailScreen(vm, id, onBack = { nav.popBackStack() }, onEdit = { nav.navigate("edit/$id") })
+                TaskDetailScreen(
+                    vm, id,
+                    onBack = { nav.popBackStack() },
+                    onEdit = { nav.navigate("edit/$id") },
+                    onOpenSubtask = { subId -> nav.navigate("subtask/$id/$subId") },
+                )
+            }
+            composable(
+                "subtask/{taskId}/{subtaskId}",
+                arguments = listOf(
+                    navArgument("taskId") { type = NavType.LongType },
+                    navArgument("subtaskId") { type = NavType.LongType },
+                ),
+            ) { entry ->
+                SubtaskEditScreen(
+                    vm,
+                    taskId = entry.arguments!!.getLong("taskId"),
+                    subtaskId = entry.arguments!!.getLong("subtaskId"),
+                    onBack = { nav.popBackStack() },
+                )
             }
             composable(
                 "edit/{id}?date={date}",

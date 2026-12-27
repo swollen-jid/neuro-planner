@@ -85,8 +85,11 @@ data class TaskTagCrossRef(val taskId: Long, val tagId: Long)
 @Serializable
 @Entity(
     tableName = "attachments",
-    foreignKeys = [ForeignKey(Task::class, ["id"], ["taskId"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index("taskId")],
+    foreignKeys = [
+        ForeignKey(Task::class, ["id"], ["taskId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Subtask::class, ["id"], ["subtaskId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("taskId"), Index("subtaskId")],
 )
 data class Attachment(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -97,6 +100,8 @@ data class Attachment(
     val mimeType: String,
     val sizeBytes: Long,
     val addedAt: Long = System.currentTimeMillis(),
+    /** Set when the file belongs to a subtask (taskId is still the parent task). */
+    val subtaskId: Long? = null,
 ) {
     val isImage: Boolean get() = mimeType.startsWith("image/")
 }
@@ -138,4 +143,6 @@ data class TaskFull(
     val reminders: List<Reminder>,
 ) {
     val sortedSubtasks: List<Subtask> get() = subtasks.sortedWith(compareBy({ it.position }, { it.id }))
+    val taskAttachments: List<Attachment> get() = attachments.filter { it.subtaskId == null }
+    fun attachmentsOf(subtaskId: Long): List<Attachment> = attachments.filter { it.subtaskId == subtaskId }
 }

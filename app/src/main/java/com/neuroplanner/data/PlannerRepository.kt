@@ -85,15 +85,23 @@ class PlannerRepository(
     }
 
     // Subtasks
-    suspend fun saveSubtask(subtask: Subtask) {
+    fun observeSubtask(id: Long) = dao.observeSubtask(id)
+    fun observeSubtaskAttachments(subtaskId: Long) = dao.observeSubtaskAttachments(subtaskId)
+
+    /** Inserts or updates; returns the subtask's id. */
+    suspend fun saveSubtask(subtask: Subtask): Long =
         if (subtask.id == 0L) {
             dao.insertSubtask(subtask.copy(position = dao.nextSubtaskPosition(subtask.taskId)))
         } else {
             dao.updateSubtask(subtask)
+            subtask.id
         }
-    }
 
-    suspend fun deleteSubtask(subtask: Subtask) = dao.deleteSubtask(subtask)
+    suspend fun deleteSubtask(subtask: Subtask) {
+        val files = dao.getSubtaskAttachments(subtask.id)
+        dao.deleteSubtask(subtask) // attachment rows cascade
+        withContext(Dispatchers.IO) { files.forEach(storage::delete) }
+    }
 
     // Tags
     /** Returns the id of the tag with this name, creating it if needed. */
@@ -106,13 +114,13 @@ class PlannerRepository(
     suspend fun deleteTag(tag: Tag) = dao.deleteTag(tag)
 
     // Attachments
-    suspend fun addAttachment(taskId: Long, uri: Uri) {
+    suspend fun addAttachment(taskId: Long, subtaskId: Long?, uri: Uri) {
         val attachment = withContext(Dispatchers.IO) { storage.importUri(taskId, uri) }
-        dao.insertAttachment(attachment)
+        dao.insertAttachment(attachment.copy(subtaskId = subtaskId))
     }
 
-    suspend fun addPhoto(taskId: Long, file: File) {
-        if (file.length() > 0) dao.insertAttachment(storage.attachmentForPhoto(taskId, file))
+    suspend fun addPhoto(taskId: Long, subtaskId: Long?, file: File) {
+        if (file.length() > 0) dao.insertAttachment(storage.attachmentForPhoto(taskId, file).copy(subtaskId = subtaskId))
         else file.delete()
     }
 

@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [Task::class, Subtask::class, Tag::class, TaskTagCrossRef::class,
         Attachment::class, Reminder::class, Note::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -21,13 +21,35 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "neuro-planner.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         /** v2: recurring tasks. */
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE tasks ADD COLUMN recurrence TEXT")
+            }
+        }
+
+        /** v3: attachments can belong to a subtask. SQLite can't add a foreign key in place, so rebuild the table. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `attachments_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`taskId` INTEGER NOT NULL, `storedName` TEXT NOT NULL, `displayName` TEXT NOT NULL, " +
+                        "`mimeType` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, " +
+                        "`subtaskId` INTEGER, " +
+                        "FOREIGN KEY(`taskId`) REFERENCES `tasks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`subtaskId`) REFERENCES `subtasks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL(
+                    "INSERT INTO `attachments_new` (`id`, `taskId`, `storedName`, `displayName`, `mimeType`, `sizeBytes`, `addedAt`) " +
+                        "SELECT `id`, `taskId`, `storedName`, `displayName`, `mimeType`, `sizeBytes`, `addedAt` FROM `attachments`"
+                )
+                db.execSQL("DROP TABLE `attachments`")
+                db.execSQL("ALTER TABLE `attachments_new` RENAME TO `attachments`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_attachments_taskId` ON `attachments` (`taskId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_attachments_subtaskId` ON `attachments` (`subtaskId`)")
             }
         }
     }
