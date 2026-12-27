@@ -1,0 +1,135 @@
+package com.neuroplanner.data
+
+import android.net.Uri
+import androidx.room.withTransaction
+import com.neuroplanner.reminders.ReminderScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDate
+
+class PlannerRepository(
+    private val db: AppDatabase,
+    val storage: AttachmentStorage,
+    private val scheduler: ReminderScheduler,
+) {
+    private val dao = db.dao()
+
+    val tasks = dao.observeTasks()
+    val tags = dao.observeTags()
+    val notes = dao.observeNotes()
+
+    fun observeTask(id: Long) = dao.observeTask(id)
+    suspend fun getTask(id: Long) = dao.getTask(id)
+    suspend fun allTasks() = dao.getAllTasks()
+
+    /** Inserts or updates [task] with its tags and reminders, and reschedules its notifications. Returns the id. */
+    suspend fun saveTask(task: Task, tagIds: Set<Long>, reminderMinutes: List<Int>): Long {
+        dao.getTask(task.id)?.let { scheduler.cancel(it.reminders) }
+        val task = alignToRule(task)
+        val id = db.withTransaction {
+            val id = if (task.id == 0L) dao.insertTask(task) else task.id.also { dao.updateTask(task) }
+            dao.clearTaskTags(id)
+            dao.insertTaskTags(tagIds.map { TaskTagCrossRef(id, it) })
+            dao.clearReminders(id)
+            dao.insertReminders(reminderMinutes.distinct().map { Reminder(taskId = id, minutesBefore = it) })
+            id
+        }
+        dao.getTask(id)?.let(scheduler::schedule)
+        return id
+    }
+
+    /** A recurring task's deadline must be an occurrence: move it to the first one on or after the chosen date. */
+    private fun alignToRule(task: Task): Task {
+        val rule = task.recurrence ?: return task
+        val date = task.deadlineDate ?: return task.copy(recurrence = null)
+        return task.copy(deadlineEpochDay = rule.firstOnOrAfter(date).toEpochDay())
+    }
+
+    /**
+     * Marks a task done or not done. Completing a recurring task instead moves it to its next occurrence
+     * (subtasks reset and shifted along); returns that date, or null if the task was simply completed.
+     */
+    suspend fun setTaskCompleted(id: Long, completed: Boolean): LocalDate? {
+        val full = dao.getTask(id) ?: return null
+        val task = full.task
+        val rule = task.recurrence
+        val deadline = task.deadlineDate
+        if (completed && rule != null && deadline != null) {
+            val next = rule.nextAfter(deadline)
+            if (rule.allows(next)) {
+                val shift = next.toEpochDay() - deadline.toEpochDay()
+                scheduler.cancel(full.reminders)
+                db.withTransaction {
+                    dao.updateTask(task.copy(deadlineEpochDay = next.toEpochDay(), completed = false))
+                    full.subtasks.forEach {
+                        dao.updateSubtask(it.copy(done = false, deadlineEpochDay = it.deadlineEpochDay?.plus(shift)))
+                    }
+                }
+                dao.getTask(id)?.let(scheduler::schedule)
+                return next
+            }
+        }
+        dao.setTaskCompleted(id, completed)
+        dao.getTask(id)?.let { full ->
+            if (completed) scheduler.cancel(full.reminders) else scheduler.schedule(full)
+        }
+        return null
+    }
+
+    suspend fun deleteTask(id: Long) {
+        val full = dao.getTask(id) ?: return
+        scheduler.cancel(full.reminders)
+        withContext(Dispatchers.IO) { full.attachments.forEach(storage::delete) }
+        dao.deleteTask(id)
+    }
+
+    // Subtasks
+    suspend fun saveSubtask(subtask: Subtask) {
+        if (subtask.id == 0L) {
+            dao.insertSubtask(subtask.copy(position = dao.nextSubtaskPosition(subtask.taskId)))
+        } else {
+            dao.updateSubtask(subtask)
+        }
+    }
+
+    suspend fun deleteSubtask(subtask: Subtask) = dao.deleteSubtask(subtask)
+
+    // Tags
+    /** Returns the id of the tag with this name, creating it if needed. */
+    suspend fun ensureTag(name: String): Long {
+        val clean = name.trim()
+        return dao.findTag(clean)?.id ?: dao.insertTag(Tag(name = clean))
+    }
+
+    suspend fun renameTag(tag: Tag, name: String) = dao.updateTag(tag.copy(name = name.trim()))
+    suspend fun deleteTag(tag: Tag) = dao.deleteTag(tag)
+
+    // Attachments
+    suspend fun addAttachment(taskId: Long, uri: Uri) {
+        val attachment = withContext(Dispatchers.IO) { storage.importUri(taskId, uri) }
+        dao.insertAttachment(attachment)
+    }
+
+    suspend fun addPhoto(taskId: Long, file: File) {
+        if (file.length() > 0) dao.insertAttachment(storage.attachmentForPhoto(taskId, file))
+        else file.delete()
+    }
+
+    suspend fun deleteAttachment(attachment: Attachment) {
+        dao.deleteAttachment(attachment)
+        withContext(Dispatchers.IO) { storage.delete(attachment) }
+    }
+
+    // Notes
+    suspend fun saveNote(note: Note) {
+        val stamped = note.copy(updatedAt = System.currentTimeMillis())
+        if (note.id == 0L) dao.insertNote(stamped) else dao.updateNote(stamped)
+    }
+
+    suspend fun deleteNote(note: Note) = dao.deleteNote(note)
+
+    suspend fun rescheduleAllReminders() {
+        dao.getAllTasks().forEach(scheduler::schedule)
+    }
+}

@@ -1,0 +1,141 @@
+package com.neuroplanner.data
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Junction
+import androidx.room.PrimaryKey
+import androidx.room.Relation
+import kotlinx.serialization.Serializable
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+@Serializable
+@Entity(tableName = "tasks")
+data class Task(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val description: String = "",
+    val colorArgb: Int,
+    /** Deadline day as [LocalDate.toEpochDay]; null = no deadline. */
+    val deadlineEpochDay: Long? = null,
+    /** Optional deadline time as minutes after midnight; null = all-day. */
+    val deadlineMinutes: Int? = null,
+    val urgent: Boolean = false,
+    val important: Boolean = false,
+    val completed: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Repeat rule; null = one-off task. Requires a deadline (the current occurrence). */
+    val recurrence: Recurrence? = null,
+) {
+    val deadlineDate: LocalDate? get() = deadlineEpochDay?.let(LocalDate::ofEpochDay)
+    val deadlineTime: LocalTime? get() = deadlineMinutes?.let { LocalTime.of(it / 60, it % 60) }
+
+    /** The moment reminders are counted back from: deadline time, or 09:00 for all-day deadlines. */
+    fun deadlineMoment(): LocalDateTime? =
+        deadlineDate?.atTime(deadlineTime ?: LocalTime.of(DEFAULT_REMINDER_HOUR, 0))
+
+    companion object {
+        const val DEFAULT_REMINDER_HOUR = 9
+    }
+}
+
+@Serializable
+@Entity(
+    tableName = "subtasks",
+    foreignKeys = [ForeignKey(
+        entity = Task::class, parentColumns = ["id"], childColumns = ["taskId"],
+        onDelete = ForeignKey.CASCADE,
+    )],
+    indices = [Index("taskId")],
+)
+data class Subtask(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val taskId: Long,
+    val title: String,
+    val description: String = "",
+    val deadlineEpochDay: Long? = null,
+    val done: Boolean = false,
+    val position: Int = 0,
+) {
+    val deadlineDate: LocalDate? get() = deadlineEpochDay?.let(LocalDate::ofEpochDay)
+}
+
+@Serializable
+@Entity(tableName = "tags", indices = [Index(value = ["name"], unique = true)])
+data class Tag(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+)
+
+@Serializable
+@Entity(
+    tableName = "task_tags",
+    primaryKeys = ["taskId", "tagId"],
+    foreignKeys = [
+        ForeignKey(Task::class, ["id"], ["taskId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Tag::class, ["id"], ["tagId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("tagId")],
+)
+data class TaskTagCrossRef(val taskId: Long, val tagId: Long)
+
+@Serializable
+@Entity(
+    tableName = "attachments",
+    foreignKeys = [ForeignKey(Task::class, ["id"], ["taskId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("taskId")],
+)
+data class Attachment(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val taskId: Long,
+    /** File name inside the app's private attachments directory. */
+    val storedName: String,
+    val displayName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val addedAt: Long = System.currentTimeMillis(),
+) {
+    val isImage: Boolean get() = mimeType.startsWith("image/")
+}
+
+@Serializable
+@Entity(
+    tableName = "reminders",
+    foreignKeys = [ForeignKey(Task::class, ["id"], ["taskId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("taskId")],
+)
+data class Reminder(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val taskId: Long,
+    /** How long before the deadline moment to notify. 0 = at the deadline. */
+    val minutesBefore: Int,
+)
+
+@Serializable
+@Entity(tableName = "notes")
+data class Note(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val text: String,
+    val colorArgb: Int,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+data class TaskFull(
+    @Embedded val task: Task,
+    @Relation(parentColumn = "id", entityColumn = "taskId")
+    val subtasks: List<Subtask>,
+    @Relation(
+        parentColumn = "id", entityColumn = "id",
+        associateBy = Junction(TaskTagCrossRef::class, parentColumn = "taskId", entityColumn = "tagId"),
+    )
+    val tags: List<Tag>,
+    @Relation(parentColumn = "id", entityColumn = "taskId")
+    val attachments: List<Attachment>,
+    @Relation(parentColumn = "id", entityColumn = "taskId")
+    val reminders: List<Reminder>,
+) {
+    val sortedSubtasks: List<Subtask> get() = subtasks.sortedWith(compareBy({ it.position }, { it.id }))
+}

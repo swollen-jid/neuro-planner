@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Neuro Planner</string>
+    <string name="widget_calendar_name">Calendar</string>
+    <string name="widget_calendar_description">Month calendar with your task deadlines</string>
+    <string name="widget_tasks_name">Tasks</string>
+    <string name="widget_tasks_description">Your open tasks, most pressing first</string>
+</resources>
