@@ -92,4 +92,4 @@ Note: Google Play restricts `USE_EXACT_ALARM` to alarm, calendar and reminder ap
 
 ## License
 
-No license has been chosen yet. Until one is added, all rights are reserved by the author.
+[MIT](LICENSE)
