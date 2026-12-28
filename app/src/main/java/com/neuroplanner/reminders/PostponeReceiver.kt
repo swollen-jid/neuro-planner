@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
 import com.neuroplanner.NeuroPlannerApp
 import com.neuroplanner.data.Postpone
+import com.neuroplanner.ui.components.formatDateTime
 import com.neuroplanner.ui.components.formatDeadline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,13 +26,20 @@ class PostponeReceiver : BroadcastReceiver() {
         }
         NotificationManagerCompat.from(context).cancel(intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0))
         if (taskId < 0) return
+        val subtaskId = intent.getLongExtra(EXTRA_SUBTASK_ID, -1L).takeIf { it > 0 }
         val pending = goAsync()
         val repo = (context.applicationContext as NeuroPlannerApp).repository
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val task = repo.postponeTask(taskId, by)
-                if (task != null) withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "\"${task.title}\" postponed to ${formatDeadline(task)}", Toast.LENGTH_SHORT).show()
+                val message = if (subtaskId != null) {
+                    repo.postponeSubtask(subtaskId, by)?.let { sub ->
+                        "\"${sub.title}\" postponed to ${formatDateTime(sub.deadlineDate!!, sub.deadlineMinutes)}"
+                    }
+                } else {
+                    repo.postponeTask(taskId, by)?.let { task -> "\"${task.title}\" postponed to ${formatDeadline(task)}" }
+                }
+                if (message != null) withContext(Dispatchers.Main) {
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             } finally {
                 pending.finish()
@@ -43,14 +51,16 @@ class PostponeReceiver : BroadcastReceiver() {
         const val HOURS = "hours"
         const val DAYS = "days"
         private const val EXTRA_TASK_ID = "taskId"
+        private const val EXTRA_SUBTASK_ID = "subtaskId"
         private const val EXTRA_NOTIFICATION_ID = "notificationId"
         private const val EXTRA_UNIT = "unit"
         private const val EXTRA_AMOUNT = "amount"
 
-        fun intent(context: Context, taskId: Long, notificationId: Int, unit: String, amount: Int): PendingIntent {
+        fun intent(context: Context, taskId: Long, subtaskId: Long?, notificationId: Int, unit: String, amount: Int): PendingIntent {
             val i = Intent(context, PostponeReceiver::class.java)
                 .setAction("com.neuroplanner.POSTPONE.$unit.$amount")
                 .putExtra(EXTRA_TASK_ID, taskId)
+                .putExtra(EXTRA_SUBTASK_ID, subtaskId ?: -1L)
                 .putExtra(EXTRA_NOTIFICATION_ID, notificationId)
                 .putExtra(EXTRA_UNIT, unit)
                 .putExtra(EXTRA_AMOUNT, amount)

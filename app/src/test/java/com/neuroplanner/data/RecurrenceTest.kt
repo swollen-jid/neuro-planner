@@ -66,7 +66,7 @@ class RecurrenceTest {
         // Sunday Dec 27, 2026 is the 4th Sunday; Jan 31, 2027 is the 5th -> "last".
         assertEquals(4, Recurrence.defaultFor(Frequency.MONTHLY, d("2026-12-27")).weekOfMonth)
         assertEquals(-1, Recurrence.defaultFor(Frequency.MONTHLY, d("2027-01-31")).weekOfMonth)
-        // New rules end on Jan 1, 2077 unless changed.
-        assertEquals(d("2077-01-01").toEpochDay(), Recurrence.defaultFor(Frequency.DAILY, d("2026-12-28")).untilEpochDay)
+        // New rules repeat forever unless an end date is set.
+        assertEquals(null, Recurrence.defaultFor(Frequency.DAILY, d("2026-12-28")).untilEpochDay)
     }
 }

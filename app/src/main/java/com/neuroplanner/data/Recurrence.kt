@@ -90,11 +90,7 @@ data class Recurrence(
             weekOfMonth = ((anchor.dayOfMonth - 1) / 7 + 1).let { if (it >= 5) -1 else it },
             weekday = anchor.dayOfWeek.value,
             month = anchor.monthValue,
-            untilEpochDay = DEFAULT_UNTIL.toEpochDay(),
         )
-
-        /** End date given to new repeat rules (can be changed or set to "Never"). */
-        val DEFAULT_UNTIL: LocalDate = LocalDate.of(2077, 1, 1)
     }
 }
 

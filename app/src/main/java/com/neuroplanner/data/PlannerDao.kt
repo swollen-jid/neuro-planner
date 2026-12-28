@@ -91,8 +91,15 @@ interface PlannerDao {
     @Query("SELECT * FROM reminders")
     suspend fun getAllReminders(): List<Reminder>
 
-    @Query("DELETE FROM reminders WHERE taskId = :taskId")
+    /** Removes the task's own reminders (not those of its subtasks). */
+    @Query("DELETE FROM reminders WHERE taskId = :taskId AND subtaskId IS NULL")
     suspend fun clearReminders(taskId: Long)
+
+    @Query("SELECT * FROM reminders WHERE subtaskId = :subtaskId ORDER BY minutesBefore")
+    suspend fun getSubtaskReminders(subtaskId: Long): List<Reminder>
+
+    @Query("DELETE FROM reminders WHERE subtaskId = :subtaskId")
+    suspend fun clearSubtaskReminders(subtaskId: Long)
 
     @Insert
     suspend fun insertReminders(reminders: List<Reminder>)

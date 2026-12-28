@@ -110,8 +110,8 @@ fun TaskCard(
                             Meta(Icons.Default.Checklist, "${full.subtasks.count { it.done }}/${full.subtasks.size}")
                         }
                         if (full.attachments.isNotEmpty()) Meta(Icons.Default.AttachFile, "${full.attachments.size}")
-                        if (full.reminders.isNotEmpty() && task.deadlineDate != null) {
-                            Meta(Icons.Default.NotificationsActive, "${full.reminders.size}")
+                        if (full.taskReminders.isNotEmpty() && task.deadlineDate != null) {
+                            Meta(Icons.Default.NotificationsActive, "${full.taskReminders.size}")
                         }
                         full.tags.forEach {
                             Text("#${it.name}", style = MaterialTheme.typography.labelMedium,

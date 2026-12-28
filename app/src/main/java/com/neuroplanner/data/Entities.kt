@@ -66,6 +66,10 @@ data class Subtask(
 ) {
     val deadlineDate: LocalDate? get() = deadlineEpochDay?.let(LocalDate::ofEpochDay)
     val deadlineTime: LocalTime? get() = deadlineMinutes?.let { LocalTime.of(it / 60, it % 60) }
+
+    /** The moment reminders count back from: the subtask's time, or 09:00 when it is all-day. */
+    fun deadlineMoment(): LocalDateTime? =
+        deadlineDate?.atTime(deadlineTime ?: LocalTime.of(Task.DEFAULT_REMINDER_HOUR, 0))
 }
 
 @Serializable
@@ -114,14 +118,19 @@ data class Attachment(
 @Serializable
 @Entity(
     tableName = "reminders",
-    foreignKeys = [ForeignKey(Task::class, ["id"], ["taskId"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index("taskId")],
+    foreignKeys = [
+        ForeignKey(Task::class, ["id"], ["taskId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Subtask::class, ["id"], ["subtaskId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("taskId"), Index("subtaskId")],
 )
 data class Reminder(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val taskId: Long,
     /** How long before the deadline moment to notify. 0 = at the deadline. */
     val minutesBefore: Int,
+    /** Set when this reminder is for a subtask (taskId is still the parent task). */
+    val subtaskId: Long? = null,
 )
 
 @Serializable
@@ -150,4 +159,6 @@ data class TaskFull(
     val sortedSubtasks: List<Subtask> get() = subtasks.sortedWith(compareBy({ it.position }, { it.id }))
     val taskAttachments: List<Attachment> get() = attachments.filter { it.subtaskId == null }
     fun attachmentsOf(subtaskId: Long): List<Attachment> = attachments.filter { it.subtaskId == subtaskId }
+    val taskReminders: List<Reminder> get() = reminders.filter { it.subtaskId == null }
+    fun remindersOf(subtaskId: Long): List<Reminder> = reminders.filter { it.subtaskId == subtaskId }
 }

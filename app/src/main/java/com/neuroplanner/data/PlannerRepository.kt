@@ -110,13 +110,28 @@ class PlannerRepository(
     fun observeSubtaskAttachments(subtaskId: Long) = dao.observeSubtaskAttachments(subtaskId)
 
     /** Inserts or updates; returns the subtask's id. */
-    suspend fun saveSubtask(subtask: Subtask): Long = saveSubtaskWithResult(subtask).first
+    suspend fun saveSubtask(subtask: Subtask, reminderMinutes: List<Int>? = null): Long =
+        saveSubtaskWithResult(subtask, reminderMinutes).first
+
+    suspend fun getSubtaskReminders(subtaskId: Long) = dao.getSubtaskReminders(subtaskId)
+
+    /** Runs [change] with the task's alarms cancelled first and re-registered afterwards. */
+    private suspend fun <T> rescheduling(taskId: Long, change: suspend () -> T): T {
+        dao.getTask(taskId)?.let { scheduler.cancel(it.reminders) }
+        val result = change()
+        dao.getTask(taskId)?.let(scheduler::schedule)
+        return result
+    }
 
     /**
      * Inserts or updates a subtask. A repeating subtask's deadline is aligned to its rule, and saving it as done
      * moves it to the next occurrence instead (still not done). Returns the id and that next date, if any.
      */
-    suspend fun saveSubtaskWithResult(subtask: Subtask): Pair<Long, LocalDate?> {
+    suspend fun saveSubtaskWithResult(subtask: Subtask, reminderMinutes: List<Int>? = null): Pair<Long, LocalDate?> =
+        rescheduling(subtask.taskId) { saveSubtaskInternal(subtask, reminderMinutes) }
+
+    /** [reminderMinutes] replaces the subtask's reminders; null keeps them (e.g. ticking it off). */
+    private suspend fun saveSubtaskInternal(subtask: Subtask, reminderMinutes: List<Int>?): Pair<Long, LocalDate?> {
         var s = subtask
         var next: LocalDate? = null
         val rule = s.recurrence
@@ -137,11 +152,18 @@ class PlannerRepository(
                 }
             }
         }
-        val id = if (s.id == 0L) {
-            dao.insertSubtask(s.copy(position = dao.nextSubtaskPosition(s.taskId)))
-        } else {
-            dao.updateSubtask(s)
-            s.id
+        val id = db.withTransaction {
+            val id = if (s.id == 0L) {
+                dao.insertSubtask(s.copy(position = dao.nextSubtaskPosition(s.taskId)))
+            } else {
+                dao.updateSubtask(s)
+                s.id
+            }
+            if (reminderMinutes != null) {
+                dao.clearSubtaskReminders(id)
+                dao.insertReminders(reminderMinutes.distinct().map { Reminder(taskId = s.taskId, minutesBefore = it, subtaskId = id) })
+            }
+            id
         }
         return id to next
     }
@@ -151,13 +173,13 @@ class PlannerRepository(
         val sub = dao.getSubtask(id) ?: return null
         val (date, minutes) = postponedMoment(sub.deadlineDate, sub.deadlineMinutes, by, LocalDateTime.now())
         val updated = sub.copy(deadlineEpochDay = date.toEpochDay(), deadlineMinutes = minutes)
-        dao.updateSubtask(updated)
+        rescheduling(sub.taskId) { dao.updateSubtask(updated) }
         return updated
     }
 
     suspend fun deleteSubtask(subtask: Subtask) {
         val files = dao.getSubtaskAttachments(subtask.id)
-        dao.deleteSubtask(subtask) // attachment rows cascade
+        rescheduling(subtask.taskId) { dao.deleteSubtask(subtask) } // attachment and reminder rows cascade
         withContext(Dispatchers.IO) { files.forEach(storage::delete) }
     }
 

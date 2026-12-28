@@ -85,6 +85,8 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
     var pickTime by remember { mutableStateOf(false) }
     var done by rememberSaveable { mutableStateOf(false) }
     var recurrenceJson by rememberSaveable { mutableStateOf<String?>(null) }
+    // Like tasks, a new subtask starts with a "1 day before" reminder.
+    var reminders by rememberSaveable { mutableStateOf(if (subtaskId == 0L) listOf(1440) else listOf()) }
     val recurrence = remember(recurrenceJson) { decodeRecurrence(recurrenceJson) }
     var pickDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -99,6 +101,7 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
             title = s.title; text = s.description; deadline = s.deadlineEpochDay; done = s.done
             deadlineMinutes = s.deadlineMinutes
             recurrenceJson = s.recurrence?.encode()
+            reminders = vm.getSubtaskReminders(subtaskId).map { it.minutesBefore }.sorted()
             loaded = true
         }
     }
@@ -120,7 +123,7 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
             return null
         }
         val first = draft().copy(done = false)
-        val savedId = vm.saveSubtaskNow(first)
+        val savedId = vm.saveSubtaskNow(first, reminders)
         id = savedId
         original = first.copy(id = savedId)
         return savedId
@@ -133,7 +136,7 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
                     if (id != 0L) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete subtask") }
-                    TextButton(enabled = loaded && title.isNotBlank(), onClick = { vm.saveSubtask(draft()) { onBack() } }) {
+                    TextButton(enabled = loaded && title.isNotBlank(), onClick = { vm.saveSubtask(draft(), reminders) { onBack() } }) {
                         Text("Save")
                     }
                 },
@@ -201,6 +204,15 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
                 Text(if (recurrence != null) "  Done (moves to the next occurrence on save)" else "  Done",
                     style = MaterialTheme.typography.bodyLarge)
             }
+
+            Text("Reminders", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp))
+            RemindersEditor(
+                reminders = reminders,
+                hasDeadline = deadline != null,
+                allDay = deadlineMinutes == null,
+                onChange = { reminders = it },
+            )
 
             Text("Repeat", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 8.dp))

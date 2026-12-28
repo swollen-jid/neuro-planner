@@ -76,8 +76,6 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private val ReminderPresets = listOf(0, 60, 3 * 60, 1440, 2 * 1440, 7 * 1440)
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TaskEditScreen(
@@ -114,7 +112,7 @@ fun TaskEditScreen(
             deadline = t.deadlineEpochDay; deadlineMinutes = t.deadlineMinutes
             urgent = t.urgent; important = t.important
             tagIds = full.tags.map { it.id }
-            reminders = full.reminders.map { it.minutesBefore }.sorted()
+            reminders = full.taskReminders.map { it.minutesBefore }.sorted()
             recurrenceJson = t.recurrence?.encode()
             initialized = true
         }
@@ -122,8 +120,6 @@ fun TaskEditScreen(
 
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
-    var reminderMenu by remember { mutableStateOf(false) }
-    var customReminder by remember { mutableStateOf(false) }
     var tagInput by rememberSaveable { mutableStateOf("") }
 
     fun addTagFromInput() {
@@ -229,36 +225,12 @@ fun TaskEditScreen(
             }
 
             Section("Reminders")
-            if (deadline == null) {
-                Text("Reminders fire relative to the deadline — set one to enable them.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (deadlineMinutes == null) {
-                Text("All-day deadline: reminders count back from 09:00 on the deadline day.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                reminders.sorted().forEach { m ->
-                    InputChip(
-                        selected = false,
-                        onClick = { reminders = reminders - m },
-                        label = { Text(reminderLabel(m)) },
-                        leadingIcon = { Icon(Icons.Default.Notifications, null) },
-                        trailingIcon = { Icon(Icons.Default.Close, "Remove reminder") },
-                    )
-                }
-                Box {
-                    AssistChip(onClick = { reminderMenu = true }, label = { Text("Add reminder") },
-                        leadingIcon = { Icon(Icons.Default.Add, null) })
-                    DropdownMenu(expanded = reminderMenu, onDismissRequest = { reminderMenu = false }) {
-                        ReminderPresets.filter { it !in reminders }.forEach { m ->
-                            DropdownMenuItem(text = { Text(reminderLabel(m)) },
-                                onClick = { reminders = reminders + m; reminderMenu = false })
-                        }
-                        DropdownMenuItem(text = { Text("Custom…") },
-                            onClick = { reminderMenu = false; customReminder = true })
-                    }
-                }
-            }
+            RemindersEditor(
+                reminders = reminders,
+                hasDeadline = deadline != null,
+                allDay = deadlineMinutes == null,
+                onChange = { reminders = it },
+            )
 
             Section("Tags")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -303,11 +275,6 @@ fun TaskEditScreen(
             deadlineMinutes = it.hour * 60 + it.minute
         }
     }
-    if (customReminder) {
-        CustomReminderDialog(onDismiss = { customReminder = false }) { m ->
-            if (m !in reminders) reminders = reminders + m
-        }
-    }
 }
 
 @Composable
@@ -317,34 +284,3 @@ private fun Section(title: String) {
 }
 
 private fun minutesToTime(m: Int): LocalTime = LocalTime.of(m / 60, m % 60)
-
-@Composable
-private fun CustomReminderDialog(onDismiss: () -> Unit, onAdd: (Int) -> Unit) {
-    var amount by rememberSaveable { mutableStateOf("1") }
-    var unit by rememberSaveable { mutableStateOf(1440) }
-    val units = listOf(1 to "minutes", 60 to "hours", 1440 to "days", 7 * 1440 to "weeks")
-    val value = amount.toIntOrNull()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Custom reminder") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(amount, { amount = it.filter(Char::isDigit).take(4) }, singleLine = true,
-                    label = { Text("Amount") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    units.forEach { (m, label) ->
-                        FilterChip(selected = unit == m, onClick = { unit = m }, label = { Text(label) })
-                    }
-                }
-                Text("before the deadline")
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = value != null && value > 0, onClick = { onAdd(value!! * unit); onDismiss() }) {
-                Text("Add")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}

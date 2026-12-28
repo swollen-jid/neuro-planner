@@ -77,12 +77,13 @@ class PlannerViewModel(private val app: NeuroPlannerApp) : ViewModel() {
         repo.postponeTask(id, by)?.let { _messages.send("Postponed to ${formatDeadline(it)}") }
     }
 
-    fun saveSubtask(subtask: Subtask, onSaved: (Long) -> Unit = {}) = launch {
-        val (id, next) = repo.saveSubtaskWithResult(subtask)
+    fun saveSubtask(subtask: Subtask, reminderMinutes: List<Int>? = null, onSaved: (Long) -> Unit = {}) = launch {
+        val (id, next) = repo.saveSubtaskWithResult(subtask, reminderMinutes)
         next?.let { _messages.send("Subtask done — next occurrence ${formatDate(it)}") }
         onSaved(id)
     }
-    suspend fun saveSubtaskNow(subtask: Subtask): Long = repo.saveSubtask(subtask)
+    suspend fun saveSubtaskNow(subtask: Subtask, reminderMinutes: List<Int>? = null): Long = repo.saveSubtask(subtask, reminderMinutes)
+    suspend fun getSubtaskReminders(subtaskId: Long) = repo.getSubtaskReminders(subtaskId)
     fun observeSubtask(id: Long) = repo.observeSubtask(id)
     fun observeSubtaskAttachments(subtaskId: Long) = repo.observeSubtaskAttachments(subtaskId)
     fun deleteSubtask(subtask: Subtask) = launch { repo.deleteSubtask(subtask) }

@@ -167,12 +167,12 @@ fun TaskDetailScreen(
                     }
                 }
             }
-            if (current.reminders.isNotEmpty()) {
+            if (current.taskReminders.isNotEmpty()) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.NotificationsActive, null, Modifier.size(18.dp))
                         Text(
-                            "  " + current.reminders.sortedBy { it.minutesBefore }
+                            "  " + current.taskReminders.sortedBy { it.minutesBefore }
                                 .joinToString { reminderLabel(it.minutesBefore) } +
                                 if (task.deadlineDate == null) " (needs a deadline)" else "",
                             style = MaterialTheme.typography.bodyMedium,
@@ -213,6 +213,7 @@ fun TaskDetailScreen(
                 SubtaskRowContent(
                     sub,
                     attachmentCount = current.attachmentsOf(sub.id).size,
+                    reminderCount = if (sub.deadlineDate != null) current.remindersOf(sub.id).size else 0,
                     onToggle = { vm.saveSubtask(sub.copy(done = it)) },
                     onClick = { onOpenSubtask(sub.id) },
                     onLongClick = { if (!sub.done && sub.deadlineDate != null) postponingSubtask = sub },
@@ -273,7 +274,8 @@ private fun SectionHeader(title: String, action: @Composable () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SubtaskRowContent(
-    sub: Subtask, attachmentCount: Int, onToggle: (Boolean) -> Unit, onClick: () -> Unit, onLongClick: () -> Unit,
+    sub: Subtask, attachmentCount: Int, reminderCount: Int,
+    onToggle: (Boolean) -> Unit, onClick: () -> Unit, onLongClick: () -> Unit,
 ) {
     Card(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Row(Modifier.padding(end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
@@ -285,11 +287,18 @@ private fun SubtaskRowContent(
                     Text(sub.description, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
-                if (attachmentCount > 0) {
+                if (attachmentCount > 0 || reminderCount > 0) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.AttachFile, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(" $attachmentCount", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (attachmentCount > 0) {
+                            Icon(Icons.Default.AttachFile, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(" $attachmentCount   ", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (reminderCount > 0) {
+                            Icon(Icons.Default.NotificationsActive, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(" $reminderCount", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 sub.deadlineDate?.let { d ->
