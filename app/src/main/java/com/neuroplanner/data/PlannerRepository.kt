@@ -63,7 +63,10 @@ class PlannerRepository(
                 db.withTransaction {
                     dao.updateTask(task.copy(deadlineEpochDay = next.toEpochDay(), completed = false))
                     full.subtasks.forEach {
-                        dao.updateSubtask(it.copy(done = false, deadlineEpochDay = it.deadlineEpochDay?.plus(shift)))
+                        val shifted = it.deadlineDate?.plusDays(shift)
+                        // Repeating subtasks stay on their own schedule: snap to their next matching day.
+                        val newDeadline = shifted?.let { d -> it.recurrence?.firstOnOrAfter(d) ?: d }
+                        dao.updateSubtask(it.copy(done = false, deadlineEpochDay = newDeadline?.toEpochDay()))
                     }
                 }
                 dao.getTask(id)?.let(scheduler::schedule)
@@ -89,13 +92,37 @@ class PlannerRepository(
     fun observeSubtaskAttachments(subtaskId: Long) = dao.observeSubtaskAttachments(subtaskId)
 
     /** Inserts or updates; returns the subtask's id. */
-    suspend fun saveSubtask(subtask: Subtask): Long =
-        if (subtask.id == 0L) {
-            dao.insertSubtask(subtask.copy(position = dao.nextSubtaskPosition(subtask.taskId)))
-        } else {
-            dao.updateSubtask(subtask)
-            subtask.id
+    suspend fun saveSubtask(subtask: Subtask): Long = saveSubtaskWithResult(subtask).first
+
+    /**
+     * Inserts or updates a subtask. A repeating subtask's deadline is aligned to its rule, and saving it as done
+     * moves it to the next occurrence instead (still not done). Returns the id and that next date, if any.
+     */
+    suspend fun saveSubtaskWithResult(subtask: Subtask): Pair<Long, LocalDate?> {
+        var s = subtask
+        var next: LocalDate? = null
+        val rule = s.recurrence
+        val deadline = s.deadlineDate
+        if (rule != null && deadline == null) s = s.copy(recurrence = null)
+        if (rule != null && deadline != null) {
+            val aligned = rule.firstOnOrAfter(deadline)
+            s = s.copy(deadlineEpochDay = aligned.toEpochDay())
+            if (s.done) {
+                val following = rule.nextAfter(aligned)
+                if (rule.allows(following)) {
+                    s = s.copy(done = false, deadlineEpochDay = following.toEpochDay())
+                    next = following
+                }
+            }
         }
+        val id = if (s.id == 0L) {
+            dao.insertSubtask(s.copy(position = dao.nextSubtaskPosition(s.taskId)))
+        } else {
+            dao.updateSubtask(s)
+            s.id
+        }
+        return id to next
+    }
 
     suspend fun deleteSubtask(subtask: Subtask) {
         val files = dao.getSubtaskAttachments(subtask.id)

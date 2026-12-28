@@ -20,7 +20,7 @@ Built with Kotlin, Jetpack Compose (Material 3), Room and Glance.
 - Title, text, colour, optional deadline (date and optional time).
 - Triage: urgent / not urgent, plus important / not important.
 - Tags, subtasks (title, long text, optional deadline, done) and attachments of any file type, on tasks and on individual subtasks. You can also take a photo straight from the task or subtask.
-- Repeating tasks: every N days; every N weeks on chosen weekdays; every N months on a day number, the 1st–4th or last weekday (e.g. "last Sunday of the month") or the last day; every N years; optional end date. Ticking one off moves it to the next occurrence and resets its subtasks.
+- Repeating tasks: every N days; every N weeks on chosen weekdays; every N months on a day number, the 1st–4th or last weekday (e.g. "last Sunday of the month") or the last day; every N years; optional end date. Ticking one off moves it to the next occurrence and resets its subtasks. Subtasks can repeat on their own schedule too.
 - Everything is editable and deletable.
 
 **Views**

@@ -275,6 +275,13 @@ private fun SubtaskRow(sub: Subtask, attachmentCount: Int, onToggle: (Boolean) -
                     Text("${formatDate(d)} · ${relativeDay(d)}", style = MaterialTheme.typography.labelMedium,
                         color = if (overdue) UrgentColor else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                sub.recurrence?.let { rule ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Repeat, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(" ${rule.describe()}", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
     }

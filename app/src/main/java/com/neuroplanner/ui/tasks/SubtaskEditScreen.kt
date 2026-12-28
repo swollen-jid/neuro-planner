@@ -51,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.neuroplanner.data.Attachment
 import com.neuroplanner.data.Subtask
+import com.neuroplanner.data.decodeRecurrence
+import com.neuroplanner.data.encode
 import com.neuroplanner.ui.PlannerViewModel
 import com.neuroplanner.ui.components.ConfirmDialog
 import com.neuroplanner.ui.components.DatePickerModal
@@ -74,6 +76,8 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
     var text by rememberSaveable { mutableStateOf("") }
     var deadline by rememberSaveable { mutableStateOf<Long?>(null) }
     var done by rememberSaveable { mutableStateOf(false) }
+    var recurrenceJson by rememberSaveable { mutableStateOf<String?>(null) }
+    val recurrence = remember(recurrenceJson) { decodeRecurrence(recurrenceJson) }
     var pickDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var deletingAttachment by remember { mutableStateOf<Attachment?>(null) }
@@ -84,6 +88,7 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
         original = s
         if (!loaded) {
             title = s.title; text = s.description; deadline = s.deadlineEpochDay; done = s.done
+            recurrenceJson = s.recurrence?.encode()
             loaded = true
         }
     }
@@ -93,15 +98,20 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
 
     fun draft() = (original ?: Subtask(taskId = taskId, title = "")).copy(
         id = id, title = title.trim(), description = text.trim(), deadlineEpochDay = deadline, done = done,
+        recurrence = if (deadline == null) null else recurrence,
     )
 
+    /** Attachments need a subtask id: create the subtask if it doesn't exist yet (never as done — Save handles that). */
     suspend fun ensureSaved(): Long? {
+        if (id != 0L) return id
         if (title.isBlank()) {
             Toast.makeText(context, "Give the subtask a title first", Toast.LENGTH_SHORT).show()
             return null
         }
-        val savedId = vm.saveSubtaskNow(draft())
-        if (id == 0L) { id = savedId; original = draft().copy(id = savedId) }
+        val first = draft().copy(done = false)
+        val savedId = vm.saveSubtaskNow(first)
+        id = savedId
+        original = first.copy(id = savedId)
         return savedId
     }
 
@@ -147,7 +157,7 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
                     Text(" " + (deadline?.let { formatDate(LocalDate.ofEpochDay(it)) } ?: "Deadline (optional)"))
                 }
                 if (deadline != null) {
-                    IconButton(onClick = { deadline = null }) { Icon(Icons.Default.Close, "Clear deadline") }
+                    IconButton(onClick = { deadline = null; recurrenceJson = null }) { Icon(Icons.Default.Close, "Clear deadline") }
                 }
             }
             Row(
@@ -155,8 +165,18 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked = done, onCheckedChange = null)
-                Text("  Done", style = MaterialTheme.typography.bodyLarge)
+                Text(if (recurrence != null) "  Done (moves to the next occurrence on save)" else "  Done",
+                    style = MaterialTheme.typography.bodyLarge)
             }
+
+            Text("Repeat", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp))
+            RecurrenceEditor(
+                rule = recurrence,
+                anchor = deadline?.let(LocalDate::ofEpochDay),
+                onNeedAnchor = { LocalDate.now().also { deadline = it.toEpochDay() } },
+                onChange = { recurrenceJson = it?.encode() },
+            )
 
             Text("Attachments (${attachments.size})", style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))

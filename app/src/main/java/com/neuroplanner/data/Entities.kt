@@ -59,6 +59,8 @@ data class Subtask(
     val deadlineEpochDay: Long? = null,
     val done: Boolean = false,
     val position: Int = 0,
+    /** Repeat rule; requires a deadline (the current occurrence). Ticking it off moves it to the next one. */
+    val recurrence: Recurrence? = null,
 ) {
     val deadlineDate: LocalDate? get() = deadlineEpochDay?.let(LocalDate::ofEpochDay)
 }

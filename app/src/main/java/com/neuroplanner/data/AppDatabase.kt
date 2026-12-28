@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [Task::class, Subtask::class, Tag::class, TaskTagCrossRef::class,
         Attachment::class, Reminder::class, Note::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -21,7 +21,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "neuro-planner.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
 
         /** v2: recurring tasks. */
@@ -50,6 +50,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `attachments_new` RENAME TO `attachments`")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_attachments_taskId` ON `attachments` (`taskId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_attachments_subtaskId` ON `attachments` (`subtaskId`)")
+            }
+        }
+
+        /** v4: recurring subtasks. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE subtasks ADD COLUMN recurrence TEXT")
             }
         }
     }
