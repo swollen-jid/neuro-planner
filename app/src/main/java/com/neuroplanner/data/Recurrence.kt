@@ -90,16 +90,25 @@ data class Recurrence(
             weekOfMonth = ((anchor.dayOfMonth - 1) / 7 + 1).let { if (it >= 5) -1 else it },
             weekday = anchor.dayOfWeek.value,
             month = anchor.monthValue,
+            untilEpochDay = DEFAULT_UNTIL.toEpochDay(),
         )
+
+        /** End date given to new repeat rules (can be changed or set to "Never"). */
+        val DEFAULT_UNTIL: LocalDate = LocalDate.of(2077, 1, 1)
     }
 }
 
 /** Dates in [from]..[to] on which this task falls due: its deadline plus, if recurring, later occurrences. */
-fun Task.occurrencesIn(from: LocalDate, to: LocalDate): List<LocalDate> {
-    val start = deadlineDate ?: return emptyList()
-    val rule = recurrence ?: return if (start in from..to) listOf(start) else emptyList()
+fun Task.occurrencesIn(from: LocalDate, to: LocalDate): List<LocalDate> = occurrences(deadlineDate, recurrence, from, to)
+
+/** Same as [Task.occurrencesIn], for a subtask. */
+fun Subtask.occurrencesIn(from: LocalDate, to: LocalDate): List<LocalDate> = occurrences(deadlineDate, recurrence, from, to)
+
+private fun occurrences(start: LocalDate?, rule: Recurrence?, from: LocalDate, to: LocalDate): List<LocalDate> {
+    val first: LocalDate = start ?: return emptyList()
+    if (rule == null) return if (first in from..to) listOf(first) else emptyList()
     val out = mutableListOf<LocalDate>()
-    var d = start
+    var d: LocalDate = first
     var guard = 0
     while (d <= to && rule.allows(d) && guard++ < 2000) {
         if (d >= from) out += d

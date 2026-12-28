@@ -1,7 +1,8 @@
 package com.neuroplanner.ui.tasks
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,14 +47,20 @@ import java.time.LocalDate
 val UrgentColor = Color(0xFFD32F2F)
 val ImportantColor = Color(0xFFEF6C00)
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun TaskCard(full: TaskFull, onClick: () -> Unit, onToggleDone: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun TaskCard(
+    full: TaskFull,
+    onClick: () -> Unit,
+    onToggleDone: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
     val task = full.task
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .alpha(if (task.completed) 0.55f else 1f),
     ) {
         Row(Modifier.height(IntrinsicSize.Min)) {

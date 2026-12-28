@@ -61,8 +61,11 @@ data class Subtask(
     val position: Int = 0,
     /** Repeat rule; requires a deadline (the current occurrence). Ticking it off moves it to the next one. */
     val recurrence: Recurrence? = null,
+    /** Optional time as minutes after midnight; null = all-day. */
+    val deadlineMinutes: Int? = null,
 ) {
     val deadlineDate: LocalDate? get() = deadlineEpochDay?.let(LocalDate::ofEpochDay)
+    val deadlineTime: LocalTime? get() = deadlineMinutes?.let { LocalTime.of(it / 60, it % 60) }
 }
 
 @Serializable

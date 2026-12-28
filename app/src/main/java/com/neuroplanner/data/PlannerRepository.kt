@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 class PlannerRepository(
     private val db: AppDatabase,
@@ -25,8 +26,14 @@ class PlannerRepository(
 
     /** Inserts or updates [task] with its tags and reminders, and reschedules its notifications. Returns the id. */
     suspend fun saveTask(task: Task, tagIds: Set<Long>, reminderMinutes: List<Int>): Long {
-        dao.getTask(task.id)?.let { scheduler.cancel(it.reminders) }
-        val task = alignToRule(task)
+        val existing = dao.getTask(task.id)
+        existing?.let { scheduler.cancel(it.reminders) }
+        // Snap a repeating task onto its schedule only when the deadline or rule changed, so a postponed
+        // occurrence stays where it was put when other fields are edited.
+        val old = existing?.task
+        val task = if (old == null || old.deadlineEpochDay != task.deadlineEpochDay || old.recurrence != task.recurrence) {
+            alignToRule(task)
+        } else task
         val id = db.withTransaction {
             val id = if (task.id == 0L) dao.insertTask(task) else task.id.also { dao.updateTask(task) }
             dao.clearTaskTags(id)
@@ -80,6 +87,17 @@ class PlannerRepository(
         return null
     }
 
+    /** Pushes the task's deadline later (see [postponedDeadline]) and re-registers its reminders. Returns the updated task. */
+    suspend fun postponeTask(id: Long, by: Postpone): Task? {
+        val full = dao.getTask(id) ?: return null
+        val (day, minutes) = postponedDeadline(full.task, by, LocalDateTime.now())
+        val updated = full.task.copy(deadlineEpochDay = day, deadlineMinutes = minutes)
+        scheduler.cancel(full.reminders)
+        dao.updateTask(updated)
+        dao.getTask(id)?.let(scheduler::schedule)
+        return updated
+    }
+
     suspend fun deleteTask(id: Long) {
         val full = dao.getTask(id) ?: return
         scheduler.cancel(full.reminders)
@@ -103,12 +121,16 @@ class PlannerRepository(
         var next: LocalDate? = null
         val rule = s.recurrence
         val deadline = s.deadlineDate
-        if (rule != null && deadline == null) s = s.copy(recurrence = null)
+        if (deadline == null) s = s.copy(recurrence = null, deadlineMinutes = null)
         if (rule != null && deadline != null) {
-            val aligned = rule.firstOnOrAfter(deadline)
-            s = s.copy(deadlineEpochDay = aligned.toEpochDay())
+            // Snap onto the schedule only when the deadline or rule changed; a postponed occurrence stays put,
+            // and ticking it off continues from where it is (so no occurrence is skipped).
+            val stored = if (s.id != 0L) dao.getSubtask(s.id) else null
+            val changed = stored == null || stored.deadlineEpochDay != s.deadlineEpochDay || stored.recurrence != rule
+            val current = if (changed) rule.firstOnOrAfter(deadline) else deadline
+            s = s.copy(deadlineEpochDay = current.toEpochDay())
             if (s.done) {
-                val following = rule.nextAfter(aligned)
+                val following = rule.nextAfter(current)
                 if (rule.allows(following)) {
                     s = s.copy(done = false, deadlineEpochDay = following.toEpochDay())
                     next = following
@@ -122,6 +144,15 @@ class PlannerRepository(
             s.id
         }
         return id to next
+    }
+
+    /** Pushes a subtask's deadline later (see [postponedMoment]). Returns the updated subtask. */
+    suspend fun postponeSubtask(id: Long, by: Postpone): Subtask? {
+        val sub = dao.getSubtask(id) ?: return null
+        val (date, minutes) = postponedMoment(sub.deadlineDate, sub.deadlineMinutes, by, LocalDateTime.now())
+        val updated = sub.copy(deadlineEpochDay = date.toEpochDay(), deadlineMinutes = minutes)
+        dao.updateSubtask(updated)
+        return updated
     }
 
     suspend fun deleteSubtask(subtask: Subtask) {

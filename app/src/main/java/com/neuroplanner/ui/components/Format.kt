@@ -11,11 +11,14 @@ private val timeFmt = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
 fun formatDate(date: LocalDate): String = date.format(dateFmt)
 
-fun formatDeadline(task: Task): String {
-    val date = task.deadlineDate ?: return "no deadline"
-    val time = task.deadlineTime
-    return if (time == null) formatDate(date) else "${formatDate(date)} ${time.format(timeFmt)}"
-}
+fun formatDeadline(task: Task): String =
+    task.deadlineDate?.let { formatDateTime(it, task.deadlineMinutes) } ?: "no deadline"
+
+/** "Dec 29, 2026" or "Dec 29, 2026 3:00 PM". */
+fun formatDateTime(date: LocalDate, minutes: Int?): String =
+    if (minutes == null) formatDate(date) else "${formatDate(date)} ${formatTime(minutes)}"
+
+fun formatTime(minutes: Int): String = java.time.LocalTime.of(minutes / 60, minutes % 60).format(timeFmt)
 
 /** Relative description such as "Today", "Tomorrow", "In 3 days", "2 days overdue". */
 fun relativeDay(date: LocalDate, today: LocalDate = LocalDate.now()): String {

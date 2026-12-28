@@ -20,6 +20,11 @@ object WidgetIntents {
     fun openTask(context: Context, taskId: Long) =
         base(context, "neuroplanner://task/$taskId").putExtra(MainActivity.EXTRA_OPEN_TASK, taskId)
 
+    fun openSubtask(context: Context, taskId: Long, subtaskId: Long) =
+        base(context, "neuroplanner://subtask/$subtaskId")
+            .putExtra(MainActivity.EXTRA_OPEN_TASK, taskId)
+            .putExtra(MainActivity.EXTRA_OPEN_SUBTASK, subtaskId)
+
     fun openDate(context: Context, epochDay: Long) =
         base(context, "neuroplanner://date/$epochDay").putExtra(MainActivity.EXTRA_OPEN_DATE, epochDay)
 
@@ -48,6 +53,9 @@ object WidgetUpdater {
 }
 
 internal fun fixedColor(argb: Int): ColorProvider = Color(argb).let { ColorProvider(day = it, night = it) }
+
+/** The colour at 35% strength over the widget background, for subtask bars. */
+internal fun tintedColor(argb: Int): ColorProvider = Color(argb).copy(alpha = 0.35f).let { ColorProvider(day = it, night = it) }
 
 internal fun contrastOn(argb: Int): ColorProvider =
     fixedColor(if (Color(argb).luminance() > 0.5f) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())

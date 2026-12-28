@@ -12,6 +12,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.neuroplanner.data.Task
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -26,6 +30,7 @@ fun TaskListScreen(vm: PlannerViewModel, onOpenTask: (Long) -> Unit, modifier: M
     val all by vm.allTasks.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val tags by vm.tags.collectAsStateWithLifecycle()
+    var postponing by remember { mutableStateOf<Task?>(null) }
 
     Column(modifier.fillMaxSize()) {
         FilterBar(filter, tags, onChange = { vm.filter.value = it }, modifier = Modifier.padding(vertical = 4.dp))
@@ -50,9 +55,13 @@ fun TaskListScreen(vm: PlannerViewModel, onOpenTask: (Long) -> Unit, modifier: M
                         onClick = { onOpenTask(full.task.id) },
                         onToggleDone = { vm.setCompleted(full.task.id, it) },
                         modifier = Modifier.animateItem(),
+                        onLongClick = { if (!full.task.completed) postponing = full.task },
                     )
                 }
             }
         }
+    }
+    postponing?.let { t ->
+        PostponeDialog(t, onDismiss = { postponing = null }) { vm.postpone(t.id, it) }
     }
 }

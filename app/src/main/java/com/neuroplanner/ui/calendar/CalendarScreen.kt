@@ -8,6 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.text.style.TextDecoration
+import com.neuroplanner.ui.components.describe
+import com.neuroplanner.ui.components.formatTime
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,8 +52,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.neuroplanner.data.TaskFull
-import com.neuroplanner.data.occurrencesIn
+import com.neuroplanner.data.CalendarEntry
+import com.neuroplanner.data.Subtask
+import com.neuroplanner.data.Task
+import com.neuroplanner.ui.tasks.PostponeSubtaskDialog
+import androidx.compose.foundation.combinedClickable
+import com.neuroplanner.ui.tasks.PostponeDialog
+import com.neuroplanner.data.calendarEntries
 import com.neuroplanner.ui.PlannerViewModel
 import com.neuroplanner.ui.components.FilterBar
 import com.neuroplanner.ui.components.formatDate
@@ -61,6 +74,7 @@ fun CalendarScreen(
     selected: LocalDate,
     onSelect: (LocalDate) -> Unit,
     onOpenTask: (Long) -> Unit,
+    onOpenSubtask: (taskId: Long, subtaskId: Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tasks by vm.filteredTasks.collectAsStateWithLifecycle()
@@ -71,15 +85,21 @@ fun CalendarScreen(
     // Follow the selected day when it changes from outside the grid (e.g. tapped in the widget).
     LaunchedEffect(selected) { monthEpoch = selected.year * 12 + selected.monthValue - 1 }
 
-    // Include future occurrences of recurring tasks across the visible grid (plus the selected day).
-    val byDay: Map<LocalDate, List<TaskFull>> = remember(tasks, month, selected) {
+    // Tasks and subtasks (with future occurrences of repeating ones) across the visible grid plus the selected day.
+    val byDay: Map<LocalDate, List<CalendarEntry>> = remember(tasks, month, selected, filter.showCompleted) {
         val from = minOf(month.atDay(1).minusDays(7), selected)
         val to = maxOf(month.atEndOfMonth().plusDays(7), selected)
-        buildMap<LocalDate, MutableList<TaskFull>> {
-            tasks.forEach { full -> full.task.occurrencesIn(from, to).forEach { getOrPut(it) { mutableListOf() } += full } }
-        }
+        calendarEntries(tasks, from, to, includeDoneSubtasks = filter.showCompleted)
     }
     val dayTasks = byDay[selected].orEmpty()
+    var postponing by remember { mutableStateOf<Task?>(null) }
+    var postponingSubtask by remember { mutableStateOf<Subtask?>(null) }
+    postponingSubtask?.let { sub ->
+        PostponeSubtaskDialog(sub, onDismiss = { postponingSubtask = null }) { vm.postponeSubtask(sub.id, it) }
+    }
+    postponing?.let { t ->
+        PostponeDialog(t, onDismiss = { postponing = null }) { vm.postpone(t.id, it) }
+    }
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -115,13 +135,28 @@ fun CalendarScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
-        items(dayTasks, key = { it.task.id }) { full ->
-            TaskCard(
-                full,
-                onClick = { onOpenTask(full.task.id) },
-                onToggleDone = { vm.setCompleted(full.task.id, it) },
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
+        items(dayTasks, key = {
+            when (it) {
+                is CalendarEntry.TaskItem -> "t${it.full.task.id}"
+                is CalendarEntry.SubtaskItem -> "s${it.subtask.id}"
+            }
+        }) { entry ->
+            when (entry) {
+                is CalendarEntry.TaskItem -> TaskCard(
+                    entry.full,
+                    onClick = { onOpenTask(entry.full.task.id) },
+                    onToggleDone = { vm.setCompleted(entry.full.task.id, it) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    onLongClick = { if (!entry.full.task.completed) postponing = entry.full.task },
+                )
+                is CalendarEntry.SubtaskItem -> SubtaskEntryCard(
+                    entry,
+                    onClick = { onOpenSubtask(entry.full.task.id, entry.subtask.id) },
+                    onToggleDone = { vm.saveSubtask(entry.subtask.copy(done = it)) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    onLongClick = { if (!entry.subtask.done) postponingSubtask = entry.subtask },
+                )
+            }
         }
     }
 }
@@ -129,7 +164,7 @@ fun CalendarScreen(
 @Composable
 private fun MonthGrid(
     month: YearMonth,
-    byDay: Map<LocalDate, List<TaskFull>>,
+    byDay: Map<LocalDate, List<CalendarEntry>>,
     selected: LocalDate,
     onSelect: (LocalDate) -> Unit,
 ) {
@@ -176,7 +211,7 @@ private fun DayCell(
     inMonth: Boolean,
     isToday: Boolean,
     isSelected: Boolean,
-    tasks: List<TaskFull>,
+    tasks: List<CalendarEntry>,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
@@ -209,25 +244,65 @@ private fun DayCell(
             )
         }
         val shown = tasks.take(3)
-        shown.forEach { full ->
-            val c = Color(full.task.colorArgb)
+        shown.forEach { entry ->
+            val c = Color(entry.colorArgb)
+            val isSub = entry is CalendarEntry.SubtaskItem
             Text(
-                full.task.title,
+                if (isSub) "↳${entry.title}" else entry.title,
                 fontSize = 9.sp,
                 lineHeight = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
-                color = if (c.luminance() > 0.5f) Color.Black else Color.White,
+                // Subtasks: a lighter tint of the parent's colour.
+                color = when {
+                    isSub -> scheme.onSurface
+                    c.luminance() > 0.5f -> Color.Black
+                    else -> Color.White
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 1.dp)
-                    .alpha(if (full.task.completed) 0.5f else 1f)
-                    .background(c, RoundedCornerShape(3.dp))
+                    .alpha(if (entry.done) 0.5f else 1f)
+                    .background(if (isSub) c.copy(alpha = 0.35f) else c, RoundedCornerShape(3.dp))
                     .padding(horizontal = 2.dp),
             )
         }
         if (tasks.size > shown.size) {
             Text("+${tasks.size - shown.size}", fontSize = 9.sp, lineHeight = 10.sp, color = scheme.onSurfaceVariant)
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun SubtaskEntryCard(
+    entry: CalendarEntry.SubtaskItem,
+    onClick: () -> Unit,
+    onToggleDone: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: () -> Unit = {},
+) {
+    val c = Color(entry.colorArgb)
+    Card(modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).alpha(if (entry.done) 0.55f else 1f)) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(8.dp).fillMaxHeight().background(c.copy(alpha = 0.45f)))
+            Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
+                Checkbox(checked = entry.subtask.done, onCheckedChange = onToggleDone)
+                Column(Modifier.weight(1f).padding(top = 10.dp)) {
+                    Text(entry.subtask.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        textDecoration = if (entry.subtask.done) TextDecoration.LineThrough else null)
+                    entry.subtask.deadlineMinutes?.let {
+                        Text("🕒 ${formatTime(it)}", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("↳ subtask of ${entry.full.task.title}", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    entry.subtask.recurrence?.let {
+                        Text("🔁 ${it.describe()}", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
     }
 }

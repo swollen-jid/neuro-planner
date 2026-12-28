@@ -12,6 +12,9 @@ import com.neuroplanner.data.Task
 import com.neuroplanner.data.TaskFull
 import com.neuroplanner.ui.components.TaskFilter
 import com.neuroplanner.ui.components.formatDate
+import com.neuroplanner.ui.components.formatDateTime
+import com.neuroplanner.ui.components.formatDeadline
+import com.neuroplanner.data.Postpone
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,6 +65,17 @@ class PlannerViewModel(private val app: NeuroPlannerApp) : ViewModel() {
         repo.setTaskCompleted(id, done)?.let { next -> _messages.send("Done — next occurrence ${formatDate(next)}") }
     }
     fun deleteTask(id: Long) = launch { repo.deleteTask(id) }
+
+    fun postponeSubtask(id: Long, by: Postpone, onDone: (Subtask) -> Unit = {}) = launch {
+        repo.postponeSubtask(id, by)?.let { sub ->
+            _messages.send("\"${sub.title}\" postponed to ${formatDateTime(sub.deadlineDate!!, sub.deadlineMinutes)}")
+            onDone(sub)
+        }
+    }
+
+    fun postpone(id: Long, by: Postpone) = launch {
+        repo.postponeTask(id, by)?.let { _messages.send("Postponed to ${formatDeadline(it)}") }
+    }
 
     fun saveSubtask(subtask: Subtask, onSaved: (Long) -> Unit = {}) = launch {
         val (id, next) = repo.saveSubtaskWithResult(subtask)

@@ -135,7 +135,7 @@ fun RecurrenceEditor(
         }
         if (pickUntil) {
             DatePickerModal(
-                rule.untilEpochDay?.let(LocalDate::ofEpochDay) ?: (anchor ?: LocalDate.now()).plusMonths(3),
+                rule.untilEpochDay?.let(LocalDate::ofEpochDay) ?: Recurrence.DEFAULT_UNTIL,
                 onDismiss = { pickUntil = false },
             ) { onChange(rule.copy(untilEpochDay = it.toEpochDay())) }
         }

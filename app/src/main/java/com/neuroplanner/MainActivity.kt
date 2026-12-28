@@ -60,6 +60,8 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         val taskId = intent.getLongExtra(EXTRA_OPEN_TASK, -1L)
         navRequest.value = when {
+            taskId > 0 && intent.hasExtra(EXTRA_OPEN_SUBTASK) ->
+                NavRequest.OpenSubtask(taskId, intent.getLongExtra(EXTRA_OPEN_SUBTASK, 0))
             taskId > 0 -> NavRequest.OpenTask(taskId)
             intent.hasExtra(EXTRA_OPEN_DATE) -> NavRequest.OpenDate(intent.getLongExtra(EXTRA_OPEN_DATE, 0))
             intent.getBooleanExtra(EXTRA_NEW_TASK, false) -> NavRequest.NewTask
@@ -75,5 +77,6 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_TASK_LIST = "openTaskList"
         const val EXTRA_NEW_TASK = "newTask"
         const val EXTRA_OPEN_FOCUS = "openFocus"
+        const val EXTRA_OPEN_SUBTASK = "openSubtaskId"
     }
 }

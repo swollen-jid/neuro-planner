@@ -44,6 +44,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 val due = formatDeadline(full.task)
+                val notificationId = (taskId * 100_003 + minutesBefore).toInt()
                 val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_notification)
                     .setColor(full.task.colorArgb)
@@ -53,9 +54,14 @@ class ReminderReceiver : BroadcastReceiver() {
                     .setCategory(NotificationCompat.CATEGORY_REMINDER)
                     .setContentIntent(contentIntent)
                     .setAutoCancel(true)
+                    .apply {
+                        if (full.task.deadlineMinutes != null) {
+                            addAction(0, "+1 hour", PostponeReceiver.intent(context, taskId, notificationId, PostponeReceiver.HOURS, 1))
+                        }
+                        addAction(0, "+1 day", PostponeReceiver.intent(context, taskId, notificationId, PostponeReceiver.DAYS, 1))
+                    }
                     .build()
-                NotificationManagerCompat.from(context)
-                    .notify((taskId * 100_003 + minutesBefore).toInt(), notification)
+                NotificationManagerCompat.from(context).notify(notificationId, notification)
                 AlertSound.play(context, AlertKind.REMINDER)
             } finally {
                 pending.finish()

@@ -53,6 +53,9 @@ interface PlannerDao {
     @Query("SELECT * FROM subtasks WHERE id = :id")
     fun observeSubtask(id: Long): Flow<Subtask?>
 
+    @Query("SELECT * FROM subtasks WHERE id = :id")
+    suspend fun getSubtask(id: Long): Subtask?
+
     @Query("SELECT * FROM attachments WHERE subtaskId = :subtaskId ORDER BY addedAt")
     fun observeSubtaskAttachments(subtaskId: Long): Flow<List<Attachment>>
 

@@ -64,6 +64,7 @@ sealed interface NavRequest {
     data object OpenTaskList : NavRequest
     data object NewTask : NavRequest
     data object OpenFocus : NavRequest
+    data class OpenSubtask(val taskId: Long, val subtaskId: Long) : NavRequest
 }
 
 private data class HomeRequest(val tab: Tab, val epochDay: Long? = null)
@@ -89,6 +90,11 @@ fun AppNav(vm: PlannerViewModel, navRequest: NavRequest?, onNavRequestHandled: (
                 nav.popBackStack("home", inclusive = false)
                 homeRequest = HomeRequest(Tab.Tasks)
             }
+            is NavRequest.OpenSubtask -> {
+                nav.popBackStack("home", inclusive = false)
+                nav.navigate("task/${r.taskId}")
+                nav.navigate("subtask/${r.taskId}/${r.subtaskId}")
+            }
             NavRequest.OpenFocus -> {
                 nav.popBackStack("home", inclusive = false)
                 homeRequest = HomeRequest(Tab.Focus)
@@ -109,6 +115,7 @@ fun AppNav(vm: PlannerViewModel, navRequest: NavRequest?, onNavRequestHandled: (
                     request = homeRequest,
                     onRequestHandled = { homeRequest = null },
                     onOpenTask = { nav.navigate("task/$it") },
+                    onOpenSubtask = { t, sub -> nav.navigate("subtask/$t/$sub") },
                     onNewTask = { date -> nav.navigate("edit/0" + (date?.let { "?date=${it.toEpochDay()}" } ?: "")) },
                     onSettings = { nav.navigate("settings") },
                 )
@@ -168,6 +175,7 @@ private fun HomeScreen(
     request: HomeRequest?,
     onRequestHandled: () -> Unit,
     onOpenTask: (Long) -> Unit,
+    onOpenSubtask: (taskId: Long, subtaskId: Long) -> Unit,
     onNewTask: (LocalDate?) -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -218,7 +226,8 @@ private fun HomeScreen(
         when (tab) {
             Tab.Tasks -> TaskListScreen(vm, onOpenTask, m)
             Tab.Calendar -> CalendarScreen(
-                vm, LocalDate.ofEpochDay(selectedDay), onSelect = { selectedDay = it.toEpochDay() }, onOpenTask, m,
+                vm, LocalDate.ofEpochDay(selectedDay), onSelect = { selectedDay = it.toEpochDay() }, onOpenTask,
+                onOpenSubtask, m,
             )
             Tab.Notes -> NotesScreen(vm, editingNote, onEdit = { editingNote = it }, m)
             Tab.Focus -> FocusScreen((LocalContext.current.applicationContext as NeuroPlannerApp).pomodoro, m)

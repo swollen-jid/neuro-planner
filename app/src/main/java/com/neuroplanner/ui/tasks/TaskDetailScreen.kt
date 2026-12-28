@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -78,6 +80,7 @@ import com.neuroplanner.ui.PlannerViewModel
 import com.neuroplanner.ui.components.ConfirmDialog
 import com.neuroplanner.ui.components.DatePickerModal
 import com.neuroplanner.ui.components.formatDate
+import com.neuroplanner.ui.components.formatDateTime
 import com.neuroplanner.ui.components.formatDeadline
 import com.neuroplanner.ui.components.formatSize
 import com.neuroplanner.ui.components.describe
@@ -99,6 +102,8 @@ fun TaskDetailScreen(
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     var deletingAttachment by remember { mutableStateOf<Attachment?>(null) }
+    var postponing by remember { mutableStateOf(false) }
+    var postponingSubtask by remember { mutableStateOf<Subtask?>(null) }
 
     val current = full
     val task = current?.task
@@ -179,12 +184,19 @@ fun TaskDetailScreen(
                 item { Text(task.description, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp)) }
             }
             item {
-                FilledTonalButton(onClick = { vm.setCompleted(task.id, !task.completed) }) {
-                    Text(when {
-                        task.completed -> "Mark as not done"
-                        task.recurrence != null -> "Done — move to next occurrence"
-                        else -> "Mark task as done"
-                    })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilledTonalButton(onClick = { vm.setCompleted(task.id, !task.completed) }) {
+                        Text(when {
+                            task.completed -> "Mark as not done"
+                            task.recurrence != null -> "Done — move to next occurrence"
+                            else -> "Mark task as done"
+                        })
+                    }
+                    if (!task.completed && task.deadlineDate != null) {
+                        OutlinedButton(onClick = { postponing = true }) {
+                            Icon(Icons.Default.Snooze, null); Text(" Postpone")
+                        }
+                    }
                 }
             }
 
@@ -198,11 +210,12 @@ fun TaskDetailScreen(
                 }
             }
             items(current.sortedSubtasks, key = { "s${it.id}" }) { sub ->
-                SubtaskRow(
+                SubtaskRowContent(
                     sub,
                     attachmentCount = current.attachmentsOf(sub.id).size,
                     onToggle = { vm.saveSubtask(sub.copy(done = it)) },
                     onClick = { onOpenSubtask(sub.id) },
+                    onLongClick = { if (!sub.done && sub.deadlineDate != null) postponingSubtask = sub },
                 )
             }
 
@@ -232,6 +245,12 @@ fun TaskDetailScreen(
             onConfirm = { vm.deleteTask(task.id); onBack() },
         )
     }
+    postponingSubtask?.let { sub ->
+        PostponeSubtaskDialog(sub, onDismiss = { postponingSubtask = null }) { vm.postponeSubtask(sub.id, it) }
+    }
+    if (postponing && task != null) {
+        PostponeDialog(task, onDismiss = { postponing = false }) { vm.postpone(task.id, it) }
+    }
     deletingAttachment?.let { a ->
         ConfirmDialog(
             title = "Remove attachment?",
@@ -251,9 +270,12 @@ private fun SectionHeader(title: String, action: @Composable () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SubtaskRow(sub: Subtask, attachmentCount: Int, onToggle: (Boolean) -> Unit, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+private fun SubtaskRowContent(
+    sub: Subtask, attachmentCount: Int, onToggle: (Boolean) -> Unit, onClick: () -> Unit, onLongClick: () -> Unit,
+) {
+    Card(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Row(Modifier.padding(end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
             Checkbox(checked = sub.done, onCheckedChange = onToggle)
             Column(Modifier.weight(1f).padding(top = 12.dp)) {
@@ -272,7 +294,7 @@ private fun SubtaskRow(sub: Subtask, attachmentCount: Int, onToggle: (Boolean) -
                 }
                 sub.deadlineDate?.let { d ->
                     val overdue = !sub.done && d.isBefore(LocalDate.now())
-                    Text("${formatDate(d)} · ${relativeDay(d)}", style = MaterialTheme.typography.labelMedium,
+                    Text("${formatDateTime(d, sub.deadlineMinutes)} · ${relativeDay(d)}", style = MaterialTheme.typography.labelMedium,
                         color = if (overdue) UrgentColor else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 sub.recurrence?.let { rule ->

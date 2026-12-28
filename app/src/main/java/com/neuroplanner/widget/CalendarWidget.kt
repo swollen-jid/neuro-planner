@@ -46,9 +46,9 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import com.neuroplanner.NeuroPlannerApp
-import com.neuroplanner.data.Task
+import com.neuroplanner.data.CalendarEntry
+import com.neuroplanner.data.calendarEntries
 import com.neuroplanner.data.TaskFull
-import com.neuroplanner.data.occurrencesIn
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -69,7 +69,7 @@ class CalendarWidget : GlanceAppWidget() {
             val offset = currentState<Preferences>()[MonthOffsetKey] ?: 0
             GlanceTheme {
                 CalendarContent(
-                    tasks = all.map(TaskFull::task).filter { !it.completed && it.deadlineEpochDay != null },
+                    tasks = all.filter { !it.task.completed },
                     month = YearMonth.now().plusMonths(offset.toLong()),
                     offset = offset,
                 )
@@ -81,7 +81,7 @@ class CalendarWidget : GlanceAppWidget() {
         provideContent {
             GlanceTheme {
                 CalendarContent(
-                    tasks.map(TaskFull::task).filter { !it.completed && it.deadlineEpochDay != null },
+                    tasks.filter { !it.task.completed },
                     YearMonth.now(), 0,
                 )
             }
@@ -109,7 +109,7 @@ private val WeekdayHeight = 16.dp
 private val OuterPadding = 6.dp
 
 @Composable
-private fun CalendarContent(tasks: List<Task>, month: YearMonth, offset: Int) {
+private fun CalendarContent(tasks: List<TaskFull>, month: YearMonth, offset: Int) {
     val context = LocalContext.current
     val size = LocalSize.current
     val colors = GlanceTheme.colors
@@ -125,11 +125,16 @@ private fun CalendarContent(tasks: List<Task>, month: YearMonth, offset: Int) {
     val titleRows = ((cellHeight.value - 16f) / 12f).toInt().coerceIn(0, 3)
 
     val gridEnd = gridStart.plusDays(weeks * 7L - 1)
-    val byDay = buildMap<Long, MutableList<Task>> {
-        tasks.forEach { t -> t.occurrencesIn(gridStart, gridEnd).forEach { getOrPut(it.toEpochDay()) { mutableListOf() } += t } }
-    }.mapValues { (_, list) ->
-        list.sortedWith(compareBy({ !(it.urgent && it.important) }, { !it.urgent }, { !it.important }, { it.deadlineMinutes ?: Int.MAX_VALUE }))
-    }
+    // Tasks first (most pressing first), then subtasks.
+    val byDay = calendarEntries(tasks, gridStart, gridEnd, includeDoneSubtasks = false)
+        .mapKeys { it.key.toEpochDay() }
+        .mapValues { (_, list) ->
+            list.sortedWith(compareBy<CalendarEntry>(
+                { it is CalendarEntry.SubtaskItem },
+                { !(it.full.task.urgent && it.full.task.important) }, { !it.full.task.urgent }, { !it.full.task.important },
+                { it.full.task.deadlineMinutes ?: Int.MAX_VALUE },
+            ))
+        }
 
     Column(
         GlanceModifier.fillMaxSize().background(colors.widgetBackground).cornerRadius(16.dp).padding(OuterPadding)
@@ -194,7 +199,7 @@ private fun DayCell(
     date: LocalDate,
     inMonth: Boolean,
     isToday: Boolean,
-    tasks: List<Task>,
+    tasks: List<CalendarEntry>,
     titleRows: Int,
     modifier: GlanceModifier,
 ) {
@@ -226,18 +231,25 @@ private fun DayCell(
             )
             if (titleRows > 0) {
                 val shown = tasks.take(titleRows)
-                shown.forEach { task ->
+                shown.forEach { entry ->
                     Spacer(GlanceModifier.height(1.dp))
+                    val sub = (entry as? CalendarEntry.SubtaskItem)?.subtask
                     Text(
-                        task.title,
+                        if (sub != null) "↳${entry.title}" else entry.title,
                         maxLines = 1,
-                        style = TextStyle(color = contrastOn(task.colorArgb), fontSize = 9.sp),
+                        style = TextStyle(
+                            color = if (sub != null) colors.onSurface else contrastOn(entry.colorArgb),
+                            fontSize = 9.sp,
+                        ),
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .background(fixedColor(task.colorArgb))
+                            .background(if (sub != null) tintedColor(entry.colorArgb) else fixedColor(entry.colorArgb))
                             .cornerRadius(2.dp)
                             .padding(horizontal = 2.dp)
-                            .clickable(actionStartActivity(WidgetIntents.openTask(context, task.id))),
+                            .clickable(actionStartActivity(
+                                if (sub != null) WidgetIntents.openSubtask(context, entry.full.task.id, sub.id)
+                                else WidgetIntents.openTask(context, entry.full.task.id)
+                            )),
                     )
                 }
                 if (tasks.size > shown.size) {
@@ -246,8 +258,8 @@ private fun DayCell(
             } else if (tasks.isNotEmpty()) {
                 // Too small for titles: show up to three colour dots.
                 Row {
-                    tasks.take(3).forEach { task ->
-                        Box(GlanceModifier.size(5.dp).background(fixedColor(task.colorArgb)).cornerRadius(3.dp)) {}
+                    tasks.take(3).forEach { entry ->
+                        Box(GlanceModifier.size(5.dp).background(fixedColor(entry.colorArgb)).cornerRadius(3.dp)) {}
                         Spacer(GlanceModifier.width(1.dp))
                     }
                 }

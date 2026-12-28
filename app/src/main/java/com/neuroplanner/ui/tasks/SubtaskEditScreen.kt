@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -57,12 +58,17 @@ import com.neuroplanner.ui.PlannerViewModel
 import com.neuroplanner.ui.components.ConfirmDialog
 import com.neuroplanner.ui.components.DatePickerModal
 import com.neuroplanner.ui.components.formatDate
+import com.neuroplanner.ui.components.formatTime
+import com.neuroplanner.ui.components.TimePickerModal
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Schedule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import java.time.LocalDate
 
 /** Full-screen editor for a subtask: title, long text, deadline, done and its own attachments. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -75,11 +81,14 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
     var title by rememberSaveable { mutableStateOf("") }
     var text by rememberSaveable { mutableStateOf("") }
     var deadline by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deadlineMinutes by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pickTime by remember { mutableStateOf(false) }
     var done by rememberSaveable { mutableStateOf(false) }
     var recurrenceJson by rememberSaveable { mutableStateOf<String?>(null) }
     val recurrence = remember(recurrenceJson) { decodeRecurrence(recurrenceJson) }
     var pickDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var postponing by remember { mutableStateOf(false) }
     var deletingAttachment by remember { mutableStateOf<Attachment?>(null) }
 
     LaunchedEffect(subtaskId) {
@@ -88,6 +97,7 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
         original = s
         if (!loaded) {
             title = s.title; text = s.description; deadline = s.deadlineEpochDay; done = s.done
+            deadlineMinutes = s.deadlineMinutes
             recurrenceJson = s.recurrence?.encode()
             loaded = true
         }
@@ -99,6 +109,7 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
     fun draft() = (original ?: Subtask(taskId = taskId, title = "")).copy(
         id = id, title = title.trim(), description = text.trim(), deadlineEpochDay = deadline, done = done,
         recurrence = if (deadline == null) null else recurrence,
+        deadlineMinutes = if (deadline == null) null else deadlineMinutes,
     )
 
     /** Attachments need a subtask id: create the subtask if it doesn't exist yet (never as done — Save handles that). */
@@ -151,13 +162,35 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
                 minLines = 8,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.Center,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 OutlinedButton(onClick = { pickDate = true }) {
                     Icon(Icons.Default.Event, null)
                     Text(" " + (deadline?.let { formatDate(LocalDate.ofEpochDay(it)) } ?: "Deadline (optional)"))
                 }
                 if (deadline != null) {
-                    IconButton(onClick = { deadline = null; recurrenceJson = null }) { Icon(Icons.Default.Close, "Clear deadline") }
+                    OutlinedButton(onClick = { pickTime = true }) {
+                        Icon(Icons.Default.Schedule, null)
+                        Text(" " + (deadlineMinutes?.let(::formatTime) ?: "All day"))
+                    }
+                    if (deadlineMinutes != null) {
+                        TextButton(onClick = { deadlineMinutes = null }) { Text("All day") }
+                    }
+                    IconButton(onClick = { deadline = null; deadlineMinutes = null; recurrenceJson = null }) {
+                        Icon(Icons.Default.Close, "Clear deadline")
+                    }
+                    // Postpone applies right away to the saved subtask (unsaved edits to the date would be ambiguous).
+                    val stored = original
+                    if (id != 0L && stored != null && !stored.done &&
+                        stored.deadlineEpochDay == deadline && stored.deadlineMinutes == deadlineMinutes
+                    ) {
+                        TextButton(onClick = { postponing = true }) {
+                            Icon(Icons.Default.Snooze, null); Text(" Postpone")
+                        }
+                    }
                 }
             }
             Row(
@@ -195,6 +228,22 @@ fun SubtaskEditScreen(vm: PlannerViewModel, taskId: Long, subtaskId: Long, onBac
         }
     }
 
+    if (postponing) {
+        original?.let { stored ->
+            PostponeSubtaskDialog(stored, onDismiss = { postponing = false }) { by ->
+                vm.postponeSubtask(stored.id, by) { updated ->
+                    original = updated
+                    deadline = updated.deadlineEpochDay
+                    deadlineMinutes = updated.deadlineMinutes
+                }
+            }
+        }
+    }
+    if (pickTime) {
+        TimePickerModal(deadlineMinutes?.let { java.time.LocalTime.of(it / 60, it % 60) }, onDismiss = { pickTime = false }) {
+            deadlineMinutes = it.hour * 60 + it.minute
+        }
+    }
     if (pickDate) {
         DatePickerModal(deadline?.let(LocalDate::ofEpochDay), onDismiss = { pickDate = false }) { deadline = it.toEpochDay() }
     }
